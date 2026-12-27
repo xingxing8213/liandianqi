@@ -31,8 +31,9 @@ jobs:
       - name: Install non-Swift iOS toolchain
         run: |
           mkdir -p "$RUNNER_TEMP/theos/toolchain"
-          curl -fL https://github.com/L1ghtmann/llvm-project/releases/latest/download/iOSToolchain-x86_64.tar.xz | tar -xJf - -C "$RUNNER_TEMP/theos/toolchain"
+          curl -fL https://github.com/L1ghtmann/llvm-project/releases/download/main-update_3-eabca92/iOSToolchain-x86_64.tar.xz | tar -xJf - -C "$RUNNER_TEMP/theos/toolchain"
           test -x "$RUNNER_TEMP/theos/toolchain/linux/iphone/bin/clang"
+          "$RUNNER_TEMP/theos/toolchain/linux/iphone/bin/clang" --version | head -1
       - name: Build package
         run: |
           chmod +x src/build.sh
