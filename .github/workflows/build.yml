@@ -23,9 +23,10 @@ jobs:
       - name: Bootstrap RootHide Theos and iOS SDK
         run: |
           git clone --recursive --depth 1 https://github.com/roothide/theos.git "$RUNNER_TEMP/theos"
-          echo "THEOS=$RUNNER_TEMP/theos" >> "$GITHUB_ENV"
-          echo "$RUNNER_TEMP/theos/bin" >> "$GITHUB_PATH"
-          "$RUNNER_TEMP/theos/bin/install-sdk" 16.5
+          export THEOS="$RUNNER_TEMP/theos"
+          echo "THEOS=$THEOS" >> "$GITHUB_ENV"
+          echo "$THEOS/bin" >> "$GITHUB_PATH"
+          "$THEOS/bin/install-sdk" iPhoneOS16.5
       - name: Install non-Swift iOS toolchain
         run: |
           mkdir -p "$RUNNER_TEMP/theos/toolchain"
