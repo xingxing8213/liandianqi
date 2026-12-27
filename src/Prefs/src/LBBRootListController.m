@@ -33,7 +33,7 @@ static void LBBSaveSelection(NSArray *selected) {
     NSUserDefaults *d=[[NSUserDefaults alloc] initWithSuiteName:kSuite]; [d setObject:selected forKey:kSelectedKey]; [d synchronize];
     NSDictionary *plist=@{@"Filter":@{@"Bundles":selected.count?selected:@[kDisabledBundle]}};
     NSData *data=[NSPropertyListSerialization dataWithPropertyList:plist format:NSPropertyListXMLFormat_v1_0 options:0 error:nil];
-    if(data) [data writeToFile:LBBFilterPath() atomically:YES];
+    if(data) [data writeToFile:LBBFilterPath() atomically:NO];
 }
 static NSArray *LBBInstalledApps(void) {
     static NSArray *cache; static dispatch_once_t once;
