@@ -1,0 +1,27 @@
+name: Build RootHide deb
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+jobs:
+  package:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build tools
+        run: brew install ldid dpkg
+      - name: Bootstrap Theos
+        run: |
+          git clone --depth 1 https://github.com/theos/theos.git "$RUNNER_TEMP/theos"
+          echo "THEOS=$RUNNER_TEMP/theos" >> "$GITHUB_ENV"
+          echo "$RUNNER_TEMP/theos/bin" >> "$GITHUB_PATH"
+      - name: Install iOS SDK
+        run: |
+          git clone --depth 1 https://github.com/theos/sdks.git "$RUNNER_TEMP/sdks"
+          echo "SDKROOT=$RUNNER_TEMP/sdks/iPhoneOS16.5.sdk" >> "$GITHUB_ENV"
+      - name: Build package
+        run: bash src/build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RootHide-deb
+          path: src/*.deb

@@ -1,7 +1,7 @@
 Package: com.laobeibei.clicker
 Name: 老贝贝连点器
 Version: 5.0.2-1
-Architecture: iphoneos-arm64e
+Architecture: iphoneos-arm
 Description: 老贝贝连点器 5.0.2（豆包修改版 v3）——支持在系统设置里勾选需要注入的已安装 App。
 Maintainer: local
 Author: 老贝贝 / 豆包修改版

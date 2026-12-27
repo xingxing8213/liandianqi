@@ -7,183 +7,78 @@ static NSString * const kLBBPrefsSuite = @"com.laobeibei.clicker";
 static NSString * const kLBBSelectedKey = @"SelectedApps";
 static NSString * const kLBBDisabledBundle = @"com.laobeibei.clicker.disabled";
 
-@interface LSApplicationProxy : NSObject
-- (NSString *)bundleIdentifier;
-- (NSString *)localizedName;
-- (NSString *)applicationType;
-@end
-
 @interface LSApplicationWorkspace : NSObject
 + (id)defaultWorkspace;
 - (NSArray *)allInstalledApplications;
 @end
-
 @interface LBBRootListController : PSListController
-@property (nonatomic, strong) NSMutableArray<NSString *> *selectedApps;
+@property(nonatomic,strong) NSMutableArray<NSString *> *selectedApps;
+@end
+@implementation LBBRootListController
+- (NSUserDefaults *)lbbDefaults { return [[NSUserDefaults alloc] initWithSuiteName:kLBBPrefsSuite]; }
+- (void)loadSelection {
+    NSArray *saved=[[self lbbDefaults] arrayForKey:kLBBSelectedKey]; self.selectedApps=[NSMutableArray array];
+    for(id obj in saved) if([obj isKindOfClass:NSString.class]) [self.selectedApps addObject:obj];
+}
+- (void)saveSelection {
+    NSUserDefaults *d=[self lbbDefaults]; [d setObject:self.selectedApps.copy forKey:kLBBSelectedKey]; [d synchronize];
+    NSArray *bundles=self.selectedApps.count?self.selectedApps.copy:@[kLBBDisabledBundle];
+    NSDictionary *root=@{@"Filter":@{@"Bundles":bundles}};
+    NSData *data=[NSPropertyListSerialization dataWithPropertyList:root format:NSPropertyListXMLFormat_v1_0 options:0 error:nil];
+    NSString *path=[self tweakPath]; if(!data||!path)return;
+    [data writeToFile:path atomically:YES];
+}
+- (NSString *)tweakPath {
+    NSString *p=[NSBundle bundleForClass:self.class].bundlePath;
+    NSString *root=[[p stringByDeletingLastPathComponent] stringByDeletingLastPathComponent];
+    root=[root stringByDeletingLastPathComponent];
+    NSString *dir=[root stringByAppendingPathComponent:@"usr/lib/TweakInject"];
+    if(![[NSFileManager defaultManager] fileExistsAtPath:dir]) dir=@"/var/jb/usr/lib/TweakInject";
+    return [dir stringByAppendingPathComponent:@"LaoBeiBeiClicker.plist"];
+}
+- (NSArray *)apps {
+    dlopen("/System/Library/PrivateFrameworks/MobileCoreServices.framework/MobileCoreServices",RTLD_LAZY);
+    Class c=NSClassFromString(@"LSApplicationWorkspace"); id ws=c?((id(*)(id,SEL))objc_msgSend)(c,sel_registerName("defaultWorkspace")):nil;
+    NSArray *raw=[ws respondsToSelector:@selector(allInstalledApplications)]?[ws allInstalledApplications]:@[]; NSMutableArray *out=[NSMutableArray array];
+    for(id a in raw){ NSString *bid=[a respondsToSelector:sel_registerName("bundleIdentifier")]?((id(*)(id,SEL))objc_msgSend)(a,sel_registerName("bundleIdentifier")):nil;
+        NSString *name=[a respondsToSelector:sel_registerName("localizedName")]?((id(*)(id,SEL))objc_msgSend)(a,sel_registerName("localizedName")):nil;
+        if(!bid.length||[bid hasPrefix:@"com.apple."]||[bid isEqual:@"com.laobeibei.clicker"]||[bid isEqual:@"com.laobeibei.clicker.prefs"])continue;
+        [out addObject:@{@"id":bid,@"name":name.length?name:bid}]; }
+    [out sortUsingComparator:^NSComparisonResult(NSDictionary*a,NSDictionary*b){return [a[@"name"] localizedCaseInsensitiveCompare:b[@"name"]];}]; return out;
+}
+- (NSArray *)specifiers {
+ if(!_specifiers){[self loadSelection]; NSMutableArray *s=[NSMutableArray array];
+  PSSpecifier *g=[PSSpecifier groupSpecifierWithName:@"APP 注入管理"]; [g setProperty:@"在已安装 APP 列表勾选后启用注入；切换后请彻底退出并重开目标 APP。" forKey:@"footerText"]; [s addObject:g];
+  PSSpecifier *all=[PSSpecifier preferenceSpecifierNamed:@"已安装 APP · 选择注入目标" target:self set:NULL get:NULL detail:NSClassFromString(@"LBBInstalledAppsController") cell:PSLinkCell edit:nil]; [all setProperty:@"已安装 APP" forKey:@"label"]; [all setProperty:@"LBBInstalledAppsController" forKey:@"detailControllerClass"]; [s addObject:all];
+  PSSpecifier *chosen=[PSSpecifier preferenceSpecifierNamed:@"APP · 已勾选" target:self set:NULL get:NULL detail:NSClassFromString(@"LBBSelectedAppsController") cell:PSLinkCell edit:nil]; [chosen setProperty:@"已勾选 APP" forKey:@"label"]; [chosen setProperty:@"LBBSelectedAppsController" forKey:@"detailControllerClass"]; [s addObject:chosen];
+  _specifiers=s; } return _specifiers;
+}
 @end
 
-@implementation LBBRootListController
+@interface LBBRootListController (LBBAppData)
+- (NSArray *)apps;
+@end
+@interface LBBAppListController : PSListController <UISearchBarDelegate>
+@property(nonatomic,strong) NSArray *allApps; @property(nonatomic,strong) NSArray *visibleApps; @property(nonatomic,strong) UISearchBar *searchBar; @property(nonatomic) BOOL selectedOnly;
+@end
+@implementation LBBAppListController
+- (void)viewDidLoad { [super viewDidLoad]; self.title=self.selectedOnly?@"已勾选 APP":@"已安装 APP"; self.allApps=[(LBBRootListController*)self.rootController apps]; [self rebuild:@""]; self.searchBar=[[UISearchBar alloc]init]; self.searchBar.placeholder=@"搜索 APP 名称或 Bundle ID"; self.searchBar.delegate=self; self.tableView.tableHeaderView=self.searchBar; }
+- (LBBRootListController*)rootController { UIViewController *c=self; while(c&&![c isKindOfClass:LBBRootListController.class]) c=c.parentViewController; return (id)c; }
+- (void)rebuild:(NSString*)q { LBBRootListController *r=[self rootController]; if(!r.selectedApps)[r loadSelection]; NSMutableArray *a=[NSMutableArray array]; for(NSDictionary*x in r.apps){BOOL selected=[r.selectedApps containsObject:x[@"id"]]; if(self.selectedOnly&&!selected)continue; NSString *n=x[@"name"],*b=x[@"id"]; if(q.length&&[n rangeOfString:q options:NSCaseInsensitiveSearch].location==NSNotFound&&[b rangeOfString:q options:NSCaseInsensitiveSearch].location==NSNotFound)continue; [a addObject:x];} self.visibleApps=a; [self.tableView reloadData]; }
+- (void)searchBar:(UISearchBar*)bar textDidChange:(NSString*)text {[self rebuild:text];}
+- (NSInteger)tableView:(UITableView*)t numberOfRowsInSection:(NSInteger)s{return self.visibleApps.count;}
+- (UITableViewCell*)tableView:(UITableView*)t cellForRowAtIndexPath:(NSIndexPath*)i { UITableViewCell*c=[t dequeueReusableCellWithIdentifier:@"LBBApp"]; if(!c)c=[[UITableViewCell alloc]initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:@"LBBApp"]; NSDictionary*x=self.visibleApps[i.row]; c.textLabel.text=x[@"name"]; c.textLabel.numberOfLines=1; c.textLabel.adjustsFontSizeToFitWidth=YES; c.textLabel.minimumScaleFactor=.72; c.detailTextLabel.text=x[@"id"]; c.detailTextLabel.numberOfLines=1; c.detailTextLabel.adjustsFontSizeToFitWidth=YES; c.imageView.image=[UIImage imageNamed:@"AppIcon60x60"] ?: [UIImage systemImageNamed:@"app"];
+ LBBRootListController*r=[self rootController]; BOOL yes=[r.selectedApps containsObject:x[@"id"]]; c.accessoryType=yes?UITableViewCellAccessoryCheckmark:UITableViewCellAccessoryNone; return c; }
+- (void)tableView:(UITableView*)t didSelectRowAtIndexPath:(NSIndexPath*)i { NSDictionary*x=self.visibleApps[i.row]; LBBRootListController*r=[self rootController]; if(!r.selectedApps)[r loadSelection]; NSString*b=x[@"id"]; if([r.selectedApps containsObject:b])[r.selectedApps removeObject:b];else [r.selectedApps addObject:b]; [r saveSelection]; [t deselectRowAtIndexPath:i animated:YES]; [self rebuild:self.searchBar.text?:@""]; }
+@end
+@interface LBBInstalledAppsController:LBBAppListController @end
+@implementation LBBInstalledAppsController @end
+@interface LBBSelectedAppsController:LBBAppListController @end
+@implementation LBBSelectedAppsController
+- (void)viewDidLoad { self.selectedOnly=YES; [super viewDidLoad]; }
+@end
 
-- (NSUserDefaults *)lbbDefaults {
-    return [[NSUserDefaults alloc] initWithSuiteName:kLBBPrefsSuite];
-}
-
-- (void)loadSelection {
-    NSArray *saved = [[self lbbDefaults] arrayForKey:kLBBSelectedKey];
-    self.selectedApps = [NSMutableArray array];
-    for (id obj in saved) {
-        if ([obj isKindOfClass:[NSString class]]) [self.selectedApps addObject:obj];
-    }
-}
-
-- (void)saveSelection {
-    NSUserDefaults *defs = [self lbbDefaults];
-    [defs setObject:[self.selectedApps copy] forKey:kLBBSelectedKey];
-    [defs synchronize];
-    [self writeFilterPlist];
-}
-
-- (NSString *)tweakInjectDirectory {
-    NSBundle *bundle = [NSBundle bundleForClass:[LBBRootListController class]];
-    NSString *bundlePath = [bundle bundlePath];
-    // <jbroot>/Library/PreferenceBundles/LaoBeiBeiClickerPrefs.bundle
-    NSString *jbroot = [[[bundlePath stringByDeletingLastPathComponent] stringByDeletingLastPathComponent] stringByDeletingLastPathComponent];
-    NSString *dir = [jbroot stringByAppendingPathComponent:@"usr/lib/TweakInject"];
-    if (![[NSFileManager defaultManager] fileExistsAtPath:dir]) {
-        NSString *fallback = @"/var/jb/usr/lib/TweakInject";
-        if ([[NSFileManager defaultManager] fileExistsAtPath:fallback]) dir = fallback;
-    }
-    return dir;
-}
-
-- (void)writeFilterPlist {
-    NSArray *bundles = [self.selectedApps copy];
-    if (bundles.count == 0) bundles = @[kLBBDisabledBundle];
-    NSDictionary *root = @{ @"Filter": @{ @"Bundles": bundles } };
-    NSError *error = nil;
-    NSData *data = [NSPropertyListSerialization dataWithPropertyList:root
-                                                              format:NSPropertyListXMLFormat_v1_0
-                                                             options:0
-                                                               error:&error];
-    if (!data) return;
-    NSString *path = [[self tweakInjectDirectory] stringByAppendingPathComponent:@"LaoBeiBeiClicker.plist"];
-    BOOL ok = NO;
-    NSFileHandle *fh = [NSFileHandle fileHandleForWritingAtPath:path];
-    if (fh) {
-        @try {
-            [fh truncateFileAtOffset:0];
-            [fh writeData:data];
-            [fh closeFile];
-            ok = YES;
-        } @catch (__unused NSException *e) {
-            ok = NO;
-        }
-    }
-    if (!ok) {
-        ok = [data writeToFile:path atomically:NO];
-    }
-    if (!ok) {
-        [[NSFileManager defaultManager] createDirectoryAtPath:[self tweakInjectDirectory]
-                                  withIntermediateDirectories:YES
-                                                   attributes:nil
-                                                        error:nil];
-        [data writeToFile:path atomically:NO];
-    }
-}
-
-- (NSArray *)installedApps {
-    static NSArray *cached = nil;
-    if (cached) return cached;
-
-    // MobileCoreServices 通常已被偏好设置进程加载；保险起见手动 dlopen 一次。
-    dlopen("/System/Library/PrivateFrameworks/MobileCoreServices.framework/MobileCoreServices", RTLD_LAZY);
-    Class wsClass = NSClassFromString(@"LSApplicationWorkspace");
-    NSMutableArray *result = [NSMutableArray array];
-    if (wsClass) {
-        id ws = ((id (*)(id, SEL))objc_msgSend)(wsClass, sel_registerName("defaultWorkspace"));
-        NSArray *apps = nil;
-        if ([ws respondsToSelector:sel_registerName("allInstalledApplications")]) {
-            apps = ((id (*)(id, SEL))objc_msgSend)(ws, sel_registerName("allInstalledApplications"));
-        }
-        for (id app in apps) {
-            NSString *bid = nil, *name = nil;
-            if ([app respondsToSelector:sel_registerName("bundleIdentifier")]) {
-                bid = ((id (*)(id, SEL))objc_msgSend)(app, sel_registerName("bundleIdentifier"));
-            }
-            if ([app respondsToSelector:sel_registerName("localizedName")]) {
-                name = ((id (*)(id, SEL))objc_msgSend)(app, sel_registerName("localizedName"));
-            }
-            if (![bid isKindOfClass:[NSString class]] || bid.length == 0) continue;
-            if ([bid hasPrefix:@"com.apple."]) continue;
-            if ([bid isEqualToString:@"com.laobeibei.clicker"] ||
-                [bid isEqualToString:@"com.laobeibei.clicker.prefs"]) continue;
-            if (![name isKindOfClass:[NSString class]] || name.length == 0) name = bid;
-            [result addObject:@{ @"bundleID": bid, @"name": name }];
-        }
-    }
-    [result sortUsingComparator:^NSComparisonResult(NSDictionary *a, NSDictionary *b) {
-        return [a[@"name"] localizedCaseInsensitiveCompare:b[@"name"]];
-    }];
-    cached = [result copy];
-    return cached;
-}
-
-- (NSArray *)specifiers {
-    if (!_specifiers) {
-        [self loadSelection];
-        NSMutableArray *specs = [NSMutableArray array];
-        PSSpecifier *group = [PSSpecifier groupSpecifierWithName:@"已安装的 APP"];
-        [group setProperty:@"勾选需要注入连点器的 App。切换后请先彻底划掉目标 App 再重新打开（首次开启建议重启桌面）。" forKey:@"footerText"];
-        [specs addObject:group];
-
-        NSArray *apps = [self installedApps];
-        if (apps.count == 0) {
-            PSSpecifier *empty = [PSSpecifier preferenceSpecifierNamed:@"未读取到已安装的 App，请重新打开设置"
-
-                                                                 target:self
-                                                                    set:NULL
-                                                                    get:NULL
-                                                                 detail:nil
-                                                                   cell:PSStaticTextCell
-                                                                   edit:nil];
-            [specs addObject:empty];
-        }
-        for (NSDictionary *app in apps) {
-            NSString *bid = app[@"bundleID"];
-            NSString *name = app[@"name"];
-            PSSpecifier *sp = [PSSpecifier preferenceSpecifierNamed:name
-                                                              target:self
-                                                                 set:@selector(setPref:specifier:)
-                                                                 get:@selector(readPref:)
-                                                              detail:nil
-                                                                cell:PSSwitchCell
-                                                                edit:nil];
-            [sp setProperty:bid forKey:@"bundleID"];
-            [sp setProperty:bid forKey:@"key"];
-            [specs addObject:sp];
-        }
-        _specifiers = specs;
-    }
-    return _specifiers;
-}
-
-- (id)readPref:(PSSpecifier *)specifier {
-    NSString *bid = [specifier propertyForKey:@"bundleID"];
-    if (!bid) bid = [specifier identifier];
-    return @([self.selectedApps containsObject:bid]);
-}
-
-- (void)setPref:(id)value specifier:(PSSpecifier *)specifier {
-    NSString *bid = [specifier propertyForKey:@"bundleID"];
-    if (!bid) bid = [specifier identifier];
-    if (!bid) return;
-    BOOL on = [value respondsToSelector:@selector(boolValue)] ? [value boolValue] : NO;
-    if (on) {
-        if (![self.selectedApps containsObject:bid]) [self.selectedApps addObject:bid];
-    } else {
-        [self.selectedApps removeObject:bid];
-    }
-    [self saveSelection];
-}
-
+@interface LBBRootListController (LBBSelection)
+- (void)loadSelection;
+- (void)saveSelection;
 @end
