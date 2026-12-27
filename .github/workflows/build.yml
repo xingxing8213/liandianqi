@@ -1,27 +1,43 @@
-name: Build RootHide deb
+name: Build LaoBeiBeiClicker RootHide deb
 on:
   workflow_dispatch:
   push:
     branches: [main]
+    paths:
+      - 'src/**'
+      - '.github/workflows/build.yml'
+permissions:
+  contents: read
 jobs:
-  package:
-    runs-on: macos-14
+  build:
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-      - name: Install build tools
-        run: brew install ldid dpkg
-      - name: Bootstrap Theos
+      - name: Install build dependencies
+        run: sudo apt-get update && sudo apt-get install -y build-essential fakeroot rsync curl perl zip git libxml2-dev ldid
+      - name: Bootstrap RootHide Theos and iOS SDK
         run: |
-          git clone --depth 1 https://github.com/theos/theos.git "$RUNNER_TEMP/theos"
+          git clone --recursive --depth 1 https://github.com/roothide/theos.git "$RUNNER_TEMP/theos"
           echo "THEOS=$RUNNER_TEMP/theos" >> "$GITHUB_ENV"
           echo "$RUNNER_TEMP/theos/bin" >> "$GITHUB_PATH"
-      - name: Install iOS SDK
+          "$RUNNER_TEMP/theos/bin/install-sdk" 16.5
+      - name: Install non-Swift iOS toolchain
         run: |
-          git clone --depth 1 https://github.com/theos/sdks.git "$RUNNER_TEMP/sdks"
-          echo "SDKROOT=$RUNNER_TEMP/sdks/iPhoneOS16.5.sdk" >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/theos/toolchain"
+          curl -fL https://github.com/L1ghtmann/llvm-project/releases/latest/download/iOSToolchain-x86_64.tar.xz | tar -xJf - -C "$RUNNER_TEMP/theos/toolchain"
+          test -x "$RUNNER_TEMP/theos/toolchain/linux/iphone/bin/clang"
       - name: Build package
-        run: bash src/build.sh
+        run: |
+          chmod +x src/build.sh
+          bash src/build.sh
+      - name: Verify package
+        run: |
+          DEB=$(ls src/*.deb)
+          dpkg-deb --info "$DEB"
+          dpkg-deb --contents "$DEB"
+          test -s "$DEB"
       - uses: actions/upload-artifact@v4
         with:
-          name: RootHide-deb
+          name: LaoBeiBeiClicker-RootHide-deb
           path: src/*.deb
+          if-no-files-found: error

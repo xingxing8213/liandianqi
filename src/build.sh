@@ -8,6 +8,8 @@ make -C "$BASE/Prefs" clean all ARCHS=arm64
 BUNDLE="$BASE/Prefs/.theos/obj/debug/arm64/LaoBeiBeiClickerPrefs.bundle"
 mkdir -p "$BASE/packaging/Library/PreferenceBundles/LaoBeiBeiClickerPrefs.bundle"
 cp -R "$BUNDLE/"* "$BASE/packaging/Library/PreferenceBundles/LaoBeiBeiClickerPrefs.bundle/"
+# The original tweak binary must ship beside its TweakInject filter.
+cp "$BASE/tweak/LaoBeiBeiClicker.dylib" "$BASE/packaging/usr/lib/TweakInject/LaoBeiBeiClicker.dylib"
 ldid -S -Cadhoc "$BASE/packaging/Library/PreferenceBundles/LaoBeiBeiClickerPrefs.bundle/LaoBeiBeiClickerPrefs"
 chmod 644 "$BASE/packaging/usr/lib/TweakInject/LaoBeiBeiClicker.plist"
 mkdir -p "$BASE/packaging/Library/MobileSubstrate"
