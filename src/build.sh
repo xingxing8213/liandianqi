@@ -2,7 +2,6 @@
 set -euo pipefail
 BASE="$(cd "$(dirname "$0")" && pwd)"
 : "${THEOS:?Set THEOS to a working Theos checkout}"
-: "${SDKROOT:?Set SDKROOT to an iPhoneOS SDK path}"
 command -v ldid >/dev/null || { echo 'ldid is required for signing' >&2; exit 1; }
 make -C "$BASE/Prefs" clean all ARCHS=arm64
 BUNDLE="$BASE/Prefs/.theos/obj/debug/arm64/LaoBeiBeiClickerPrefs.bundle"

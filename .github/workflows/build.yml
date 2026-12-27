@@ -27,6 +27,7 @@ jobs:
           echo "THEOS=$THEOS" >> "$GITHUB_ENV"
           echo "$THEOS/bin" >> "$GITHUB_PATH"
           "$THEOS/bin/install-sdk" iPhoneOS16.5
+          echo "SDKROOT=$THEOS/sdks/iPhoneOS16.5.sdk" >> "$GITHUB_ENV"
       - name: Install non-Swift iOS toolchain
         run: |
           mkdir -p "$RUNNER_TEMP/theos/toolchain"
